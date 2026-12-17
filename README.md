@@ -18,6 +18,16 @@
 
 ---
 
+## 📸 Demonstração
+
+Veja o **FluiButton4D** em ação no projeto de demonstração interativo:
+
+<p align="center">
+  <img src="assets/demo-preview.png" alt="Demonstração Interativa FluiButton4D" width="850">
+</p>
+
+---
+
 ## 🌟 Destaques e Recursos
 
 - 🎨 **8 Variantes Visuais (`TFluiButtonVariant`):** `bvDefault` (primário sólido Zinc-900 ou cor personalizada), `bvSecondary` (Zinc-100), `bvOutline` (borda Zinc-200 com hover suave), `bvGhost` (transparente com destaque no hover), `bvDestructive` (Red-600 `#DC2626`), `bvLink` (estilo hiperlink com sublinhado no hover), `bvSoft` (fundo suave azulado Blue-50 com texto Blue-600) e `bvGradient` (gradiente linear GDI+ com 4 direções).
