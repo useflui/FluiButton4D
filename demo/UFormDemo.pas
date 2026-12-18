@@ -65,6 +65,14 @@ type
     tbarIconSpacing: TTrackBar;
     btnLoadPicture: TButton;
     btnClearPicture: TButton;
+    gbMotion: TGroupBox;
+    lbHoverEffect: TLabel;
+    lbClickEffect: TLabel;
+    chkMotionEnabled: TCheckBox;
+    chkBorderBeam: TCheckBox;
+    chkBeamOnHover: TCheckBox;
+    cbbHoverEffect: TComboBox;
+    cbbClickEffect: TComboBox;
     gbStates: TGroupBox;
     lbShadowAlpha: TLabel;
     chkLoading: TCheckBox;
@@ -293,6 +301,13 @@ begin
   FPreviewButton.BadgeText := 'Pro';
   FPreviewButton.Glyph := bgSparkles;
   FPreviewButton.Width := 228;
+  FPreviewButton.Motion.Enabled := True;
+  FPreviewButton.Motion.HoverEffect := bheShimmer;
+  FPreviewButton.Motion.ClickEffect := bceRipple;
+  FPreviewButton.Motion.BorderBeamEnabled := True;
+  FPreviewButton.Motion.BorderBeamOnHover := False;
+  FPreviewButton.Motion.BorderBeamColorStart := FLUI_BLUE_600;
+  FPreviewButton.Motion.BorderBeamColorEnd := FLUI_VIOLET_600;
   FPreviewButton.OnClick := HandleButtonClick;
   CenterHeroButton;
 end;
@@ -337,6 +352,9 @@ begin
   LGradBtn.GradientColorStart := FLUI_BLUE_600;
   LGradBtn.GradientColorEnd := FLUI_VIOLET_600;
   LGradBtn.GradientDirection := gdHorizontal;
+  LGradBtn.Motion.BorderBeamEnabled := True;
+  LGradBtn.Motion.BorderBeamOnHover := True;
+  LGradBtn.Motion.HoverEffect := bheSpotlight;
 end;
 
 procedure TFormDemo.BuildShowcaseGallery;
@@ -576,6 +594,12 @@ begin
   tbarShadowAlpha.Position := FPreviewButton.ShadowAlpha;
   lbShadowAlpha.Caption := Format('Opacidade da Sombra: %d', [FPreviewButton.ShadowAlpha]);
 
+  chkMotionEnabled.Checked := FPreviewButton.Motion.Enabled;
+  chkBorderBeam.Checked := FPreviewButton.Motion.BorderBeamEnabled;
+  chkBeamOnHover.Checked := FPreviewButton.Motion.BorderBeamOnHover;
+  cbbHoverEffect.ItemIndex := Ord(FPreviewButton.Motion.HoverEffect);
+  cbbClickEffect.ItemIndex := Ord(FPreviewButton.Motion.ClickEffect);
+
   cbButtonColor.Selected := FPreviewButton.ButtonColor;
   cbTextColor.Selected := FPreviewButton.TextColor;
   cbBorderColor.Selected := FPreviewButton.BorderColor;
@@ -628,6 +652,14 @@ begin
     FPreviewButton.DropShadowEnabled := chkShadow.Checked;
     FPreviewButton.ShadowAlpha := Byte(tbarShadowAlpha.Position);
     lbShadowAlpha.Caption := Format('Opacidade da Sombra: %d', [tbarShadowAlpha.Position]);
+
+    FPreviewButton.Motion.Enabled := chkMotionEnabled.Checked;
+    FPreviewButton.Motion.BorderBeamEnabled := chkBorderBeam.Checked;
+    FPreviewButton.Motion.BorderBeamOnHover := chkBeamOnHover.Checked;
+    if cbbHoverEffect.ItemIndex >= 0 then
+      FPreviewButton.Motion.HoverEffect := TFluiButtonHoverEffect(cbbHoverEffect.ItemIndex);
+    if cbbClickEffect.ItemIndex >= 0 then
+      FPreviewButton.Motion.ClickEffect := TFluiButtonClickEffect(cbbClickEffect.ItemIndex);
 
     if cbbGradDir.ItemIndex >= 0 then
       FPreviewButton.GradientDirection := TFluiGradientDirection(cbbGradDir.ItemIndex);

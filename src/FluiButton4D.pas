@@ -38,6 +38,8 @@ const
   FLUI_EMERALD    = $00699605; // #059669
   FLUI_VIOLET_600 = $00ED3A7C; // #7C3AED
 
+  WM_FLUI_MOTION_CONFIG = WM_USER + 751;
+
 type
   TFluiButtonVariant = (
     bvDefault,
@@ -91,6 +93,69 @@ type
     bgSettings,
     bgSparkles
   );
+
+  TFluiButtonHoverEffect = (
+    bheNone,
+    bheLift,
+    bheShimmer,
+    bheSpotlight,
+    bheBorderBeam
+  );
+
+  TFluiButtonClickEffect = (
+    bceNone,
+    bceRipple,
+    bcePressBounce,
+    bcePulse
+  );
+
+  TFluiButtonMotion = class(TPersistent)
+  private
+    FOwner: TPersistent;
+    FEnabled: Boolean;
+    FHoverEffect: TFluiButtonHoverEffect;
+    FClickEffect: TFluiButtonClickEffect;
+    FBorderBeamEnabled: Boolean;
+    FBorderBeamOnHover: Boolean;
+    FBorderBeamColorStart: TColor;
+    FBorderBeamColorEnd: TColor;
+    FBorderBeamWidth: Single;
+    FBorderBeamDurationMs: Integer;
+    FRippleColor: TColor;
+    FRippleAlpha: Byte;
+    FOnChange: TNotifyEvent;
+    procedure SetEnabled(const Value: Boolean);
+    procedure SetHoverEffect(const Value: TFluiButtonHoverEffect);
+    procedure SetClickEffect(const Value: TFluiButtonClickEffect);
+    procedure SetBorderBeamEnabled(const Value: Boolean);
+    procedure SetBorderBeamOnHover(const Value: Boolean);
+    procedure SetBorderBeamColorStart(const Value: TColor);
+    procedure SetBorderBeamColorEnd(const Value: TColor);
+    procedure SetBorderBeamWidth(const Value: Single);
+    function IsBorderBeamWidthStored: Boolean;
+    procedure SetBorderBeamDurationMs(const Value: Integer);
+    procedure SetRippleColor(const Value: TColor);
+    procedure SetRippleAlpha(const Value: Byte);
+    procedure Changed;
+  protected
+    function GetOwner: TPersistent; override;
+  public
+    constructor Create(AOwner: TPersistent);
+    procedure Assign(Source: TPersistent); override;
+    property OnChange: TNotifyEvent read FOnChange write FOnChange;
+  published
+    property Enabled: Boolean read FEnabled write SetEnabled default True;
+    property HoverEffect: TFluiButtonHoverEffect read FHoverEffect write SetHoverEffect default bheShimmer;
+    property ClickEffect: TFluiButtonClickEffect read FClickEffect write SetClickEffect default bceRipple;
+    property BorderBeamEnabled: Boolean read FBorderBeamEnabled write SetBorderBeamEnabled default False;
+    property BorderBeamOnHover: Boolean read FBorderBeamOnHover write SetBorderBeamOnHover default True;
+    property BorderBeamColorStart: TColor read FBorderBeamColorStart write SetBorderBeamColorStart default FLUI_BLUE_600;
+    property BorderBeamColorEnd: TColor read FBorderBeamColorEnd write SetBorderBeamColorEnd default FLUI_VIOLET_600;
+    property BorderBeamWidth: Single read FBorderBeamWidth write SetBorderBeamWidth stored IsBorderBeamWidthStored;
+    property BorderBeamDurationMs: Integer read FBorderBeamDurationMs write SetBorderBeamDurationMs default 2200;
+    property RippleColor: TColor read FRippleColor write SetRippleColor default clWhite;
+    property RippleAlpha: Byte read FRippleAlpha write SetRippleAlpha default 75;
+  end;
 
   TFluiButtonIcon = class(TPersistent)
   private
@@ -147,6 +212,23 @@ type
 
     FIcon: TFluiButtonIcon;
     FGlyph: TFluiButtonGlyph;
+    FMotion: TFluiButtonMotion;
+
+    FMotionTimer: TTimer;
+    FLastMotionTick: Cardinal;
+    FMousePos: TPoint;
+    FHasMousePos: Boolean;
+    FLiftProgress: Single;
+    FShimmerActive: Boolean;
+    FShimmerStartTick: Cardinal;
+    FRippleActive: Boolean;
+    FRippleStartTick: Cardinal;
+    FRippleOrigin: TGPPointF;
+    FPulseActive: Boolean;
+    FPulseStartTick: Cardinal;
+    FBounceActive: Boolean;
+    FBounceStartTick: Cardinal;
+    FBeamPhase: Single;
 
     FLoading: Boolean;
     FLoadingText: string;
@@ -191,6 +273,24 @@ type
     procedure SetIcon(const Value: TFluiButtonIcon);
     procedure SetGlyph(const Value: TFluiButtonGlyph);
     procedure IconChanged(Sender: TObject);
+    procedure SetMotion(const Value: TFluiButtonMotion);
+    procedure MotionChanged(Sender: TObject);
+
+    function IsBorderBeamActive: Boolean;
+    procedure TriggerClickMotion(AX, AY: Single);
+    procedure TriggerShimmerMotion;
+    procedure TriggerBounceMotion;
+    procedure EnsureMotionTimer;
+    procedure UpdateMotionTimer;
+    procedure MotionTimerTick(Sender: TObject);
+    function PointOnRoundedRect(const ARect: TGPRectF; ARadius, AFraction: Single): TGPPointF;
+    function LerpGDIPColor(AColorA, AColorB: TColor; AT: Single; AAlpha: Byte): TGPColor;
+    procedure DrawMotionOverlay(AGraphics: TGPGraphics; const ABodyRect: TGPRectF;
+      ARadius, AOpacity: Single; AIsDarkFill: Boolean);
+    procedure DrawBorderBeam(AGraphics: TGPGraphics; const ABodyRect: TGPRectF;
+      ARadius, AOpacity: Single);
+    procedure DrawClickPulse(AGraphics: TGPGraphics; const ABodyRect: TGPRectF;
+      ARadius, AOpacity: Single);
 
     procedure SetLoading(const Value: Boolean);
     procedure SetLoadingText(const Value: string);
@@ -257,6 +357,7 @@ type
     procedure WMGetDlgCode(var Message: TWMGetDlgCode); message WM_GETDLGCODE;
     procedure WMSetCursor(var Message: TWMSetCursor); message WM_SETCURSOR;
     procedure WMEraseBkgnd(var Message: TWMEraseBkgnd); message WM_ERASEBKGND;
+    procedure WMFluiMotionConfig(var Message: TMessage); message WM_FLUI_MOTION_CONFIG;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
@@ -285,6 +386,7 @@ type
 
     property Icon: TFluiButtonIcon read FIcon write SetIcon;
     property Glyph: TFluiButtonGlyph read FGlyph write SetGlyph default bgNone;
+    property Motion: TFluiButtonMotion read FMotion write SetMotion;
 
     property Loading: Boolean read FLoading write SetLoading default False;
     property LoadingText: string read FLoadingText write SetLoadingText;
@@ -445,6 +547,170 @@ begin
   end;
 end;
 
+{ TFluiButtonMotion }
+
+constructor TFluiButtonMotion.Create(AOwner: TPersistent);
+begin
+  inherited Create;
+  FOwner := AOwner;
+  FEnabled := True;
+  FHoverEffect := bheShimmer;
+  FClickEffect := bceRipple;
+  FBorderBeamEnabled := False;
+  FBorderBeamOnHover := True;
+  FBorderBeamColorStart := FLUI_BLUE_600;
+  FBorderBeamColorEnd := FLUI_VIOLET_600;
+  FBorderBeamWidth := 2.2;
+  FBorderBeamDurationMs := 2200;
+  FRippleColor := clWhite;
+  FRippleAlpha := 75;
+end;
+
+function TFluiButtonMotion.GetOwner: TPersistent;
+begin
+  Result := FOwner;
+end;
+
+procedure TFluiButtonMotion.Assign(Source: TPersistent);
+var
+  LSrc: TFluiButtonMotion;
+begin
+  if Source is TFluiButtonMotion then
+  begin
+    LSrc := TFluiButtonMotion(Source);
+    FEnabled := LSrc.FEnabled;
+    FHoverEffect := LSrc.FHoverEffect;
+    FClickEffect := LSrc.FClickEffect;
+    FBorderBeamEnabled := LSrc.FBorderBeamEnabled;
+    FBorderBeamOnHover := LSrc.FBorderBeamOnHover;
+    FBorderBeamColorStart := LSrc.FBorderBeamColorStart;
+    FBorderBeamColorEnd := LSrc.FBorderBeamColorEnd;
+    FBorderBeamWidth := LSrc.FBorderBeamWidth;
+    FBorderBeamDurationMs := LSrc.FBorderBeamDurationMs;
+    FRippleColor := LSrc.FRippleColor;
+    FRippleAlpha := LSrc.FRippleAlpha;
+    Changed;
+  end
+  else
+    inherited Assign(Source);
+end;
+
+procedure TFluiButtonMotion.Changed;
+begin
+  if Assigned(FOnChange) then
+    FOnChange(Self);
+end;
+
+procedure TFluiButtonMotion.SetEnabled(const Value: Boolean);
+begin
+  if FEnabled <> Value then
+  begin
+    FEnabled := Value;
+    Changed;
+  end;
+end;
+
+procedure TFluiButtonMotion.SetHoverEffect(const Value: TFluiButtonHoverEffect);
+begin
+  if FHoverEffect <> Value then
+  begin
+    FHoverEffect := Value;
+    Changed;
+  end;
+end;
+
+procedure TFluiButtonMotion.SetClickEffect(const Value: TFluiButtonClickEffect);
+begin
+  if FClickEffect <> Value then
+  begin
+    FClickEffect := Value;
+    Changed;
+  end;
+end;
+
+procedure TFluiButtonMotion.SetBorderBeamEnabled(const Value: Boolean);
+begin
+  if FBorderBeamEnabled <> Value then
+  begin
+    FBorderBeamEnabled := Value;
+    Changed;
+  end;
+end;
+
+procedure TFluiButtonMotion.SetBorderBeamOnHover(const Value: Boolean);
+begin
+  if FBorderBeamOnHover <> Value then
+  begin
+    FBorderBeamOnHover := Value;
+    Changed;
+  end;
+end;
+
+procedure TFluiButtonMotion.SetBorderBeamColorStart(const Value: TColor);
+begin
+  if FBorderBeamColorStart <> Value then
+  begin
+    FBorderBeamColorStart := Value;
+    Changed;
+  end;
+end;
+
+procedure TFluiButtonMotion.SetBorderBeamColorEnd(const Value: TColor);
+begin
+  if FBorderBeamColorEnd <> Value then
+  begin
+    FBorderBeamColorEnd := Value;
+    Changed;
+  end;
+end;
+
+procedure TFluiButtonMotion.SetBorderBeamWidth(const Value: Single);
+var
+  LClamped: Single;
+begin
+  LClamped := Max(0.5, Min(6.0, Value));
+  if Abs(FBorderBeamWidth - LClamped) > 0.001 then
+  begin
+    FBorderBeamWidth := LClamped;
+    Changed;
+  end;
+end;
+
+function TFluiButtonMotion.IsBorderBeamWidthStored: Boolean;
+begin
+  Result := Abs(FBorderBeamWidth - 2.2) > 0.001;
+end;
+
+procedure TFluiButtonMotion.SetBorderBeamDurationMs(const Value: Integer);
+var
+  LClamped: Integer;
+begin
+  LClamped := Max(300, Min(15000, Value));
+  if FBorderBeamDurationMs <> LClamped then
+  begin
+    FBorderBeamDurationMs := LClamped;
+    Changed;
+  end;
+end;
+
+procedure TFluiButtonMotion.SetRippleColor(const Value: TColor);
+begin
+  if FRippleColor <> Value then
+  begin
+    FRippleColor := Value;
+    Changed;
+  end;
+end;
+
+procedure TFluiButtonMotion.SetRippleAlpha(const Value: Byte);
+begin
+  if FRippleAlpha <> Value then
+  begin
+    FRippleAlpha := Value;
+    Changed;
+  end;
+end;
+
 { TFluiButton }
 
 constructor TFluiButton.Create(AOwner: TComponent);
@@ -485,6 +751,24 @@ begin
   FIcon.OnChange := IconChanged;
   FGlyph := bgNone;
 
+  FMotion := TFluiButtonMotion.Create(Self);
+  FMotion.OnChange := MotionChanged;
+  FMotionTimer := nil;
+  FLastMotionTick := GetTickCount;
+  FMousePos := Point(0, 0);
+  FHasMousePos := False;
+  FLiftProgress := 0.0;
+  FShimmerActive := False;
+  FShimmerStartTick := 0;
+  FRippleActive := False;
+  FRippleStartTick := 0;
+  FRippleOrigin := MakePoint(0.0, 0.0);
+  FPulseActive := False;
+  FPulseStartTick := 0;
+  FBounceActive := False;
+  FBounceStartTick := 0;
+  FBeamPhase := 0.0;
+
   FLoading := False;
   FLoadingText := '';
   FSpinnerTimer := nil;
@@ -510,7 +794,9 @@ end;
 
 destructor TFluiButton.Destroy;
 begin
+  FreeAndNil(FMotionTimer);
   FreeAndNil(FSpinnerTimer);
+  FreeAndNil(FMotion);
   FreeAndNil(FIcon);
   inherited Destroy;
 end;
@@ -519,6 +805,7 @@ procedure TFluiButton.Loaded;
 begin
   inherited Loaded;
   UpdateSpinnerTimer;
+  UpdateMotionTimer;
   Invalidate;
 end;
 
@@ -757,6 +1044,541 @@ begin
   Invalidate;
 end;
 
+procedure TFluiButton.SetMotion(const Value: TFluiButtonMotion);
+begin
+  FMotion.Assign(Value);
+end;
+
+procedure TFluiButton.MotionChanged(Sender: TObject);
+begin
+  if not FMotion.Enabled then
+  begin
+    FLiftProgress := 0.0;
+    FShimmerActive := False;
+    FRippleActive := False;
+    FPulseActive := False;
+    FBounceActive := False;
+  end;
+  UpdateMotionTimer;
+  Invalidate;
+end;
+
+function TFluiButton.IsBorderBeamActive: Boolean;
+begin
+  Result := FMotion.Enabled and Enabled and (not FLoading) and
+    (
+      (FMotion.BorderBeamEnabled and (not FMotion.BorderBeamOnHover)) or
+      ((FMotion.BorderBeamEnabled or (FMotion.HoverEffect = bheBorderBeam)) and FHovered)
+    );
+end;
+
+procedure TFluiButton.TriggerClickMotion(AX, AY: Single);
+begin
+  if (not FMotion.Enabled) or (not Enabled) or FLoading or
+     (csDesigning in ComponentState) then
+    Exit;
+
+  case FMotion.ClickEffect of
+    bceRipple:
+      begin
+        FRippleOrigin := MakePoint(AX, AY);
+        FRippleStartTick := GetTickCount;
+        FRippleActive := True;
+      end;
+    bcePulse:
+      begin
+        FPulseStartTick := GetTickCount;
+        FPulseActive := True;
+      end;
+    bcePressBounce:
+      begin
+        FBounceActive := False;
+      end;
+  end;
+  UpdateMotionTimer;
+end;
+
+procedure TFluiButton.TriggerShimmerMotion;
+begin
+  if (not FMotion.Enabled) or (not Enabled) or FLoading or
+     (csDesigning in ComponentState) then
+    Exit;
+
+  if FMotion.HoverEffect = bheShimmer then
+  begin
+    FShimmerStartTick := GetTickCount;
+    FShimmerActive := True;
+    UpdateMotionTimer;
+  end;
+end;
+
+procedure TFluiButton.TriggerBounceMotion;
+begin
+  if (not FMotion.Enabled) or (not Enabled) or FLoading or
+     (csDesigning in ComponentState) then
+    Exit;
+
+  if FMotion.ClickEffect = bcePressBounce then
+  begin
+    FBounceStartTick := GetTickCount;
+    FBounceActive := True;
+    UpdateMotionTimer;
+  end;
+end;
+
+procedure TFluiButton.EnsureMotionTimer;
+begin
+  if csDesigning in ComponentState then
+    Exit;
+
+  if FMotionTimer = nil then
+  begin
+    FMotionTimer := TTimer.Create(nil);
+    FMotionTimer.Interval := 16;
+    FMotionTimer.OnTimer := MotionTimerTick;
+  end;
+end;
+
+procedure TFluiButton.UpdateMotionTimer;
+var
+  LTargetLift: Single;
+  LNeedsLift: Boolean;
+  LNeedsTimer: Boolean;
+begin
+  if csDesigning in ComponentState then
+  begin
+    if Assigned(FMotionTimer) then
+      FMotionTimer.Enabled := False;
+    Exit;
+  end;
+
+  if FMotion.Enabled and (FMotion.HoverEffect = bheLift) and FHovered and Enabled and (not FLoading) then
+    LTargetLift := 1.0
+  else
+    LTargetLift := 0.0;
+
+  LNeedsLift := Abs(FLiftProgress - LTargetLift) > 0.01;
+  LNeedsTimer := FMotion.Enabled and
+    (LNeedsLift or FShimmerActive or FRippleActive or FPulseActive or FBounceActive or IsBorderBeamActive);
+
+  if LNeedsTimer then
+  begin
+    EnsureMotionTimer;
+    if Assigned(FMotionTimer) and (not FMotionTimer.Enabled) then
+    begin
+      FLastMotionTick := GetTickCount;
+      FMotionTimer.Enabled := True;
+    end;
+  end
+  else if Assigned(FMotionTimer) then
+  begin
+    FMotionTimer.Enabled := False;
+  end;
+end;
+
+procedure TFluiButton.MotionTimerTick(Sender: TObject);
+const
+  SHIMMER_DURATION_MS = 520.0;
+  RIPPLE_DURATION_MS  = 440.0;
+  PULSE_DURATION_MS   = 400.0;
+  BOUNCE_DURATION_MS  = 260.0;
+var
+  LNow: Cardinal;
+  LDeltaMs: Single;
+  LTargetLift: Single;
+begin
+  LNow := GetTickCount;
+  LDeltaMs := Min(64.0, Max(1.0, Single(LNow - FLastMotionTick)));
+  FLastMotionTick := LNow;
+
+  // Lift interpolation
+  if FMotion.Enabled and (FMotion.HoverEffect = bheLift) and FHovered and Enabled and (not FLoading) then
+    LTargetLift := 1.0
+  else
+    LTargetLift := 0.0;
+
+  if Abs(FLiftProgress - LTargetLift) > 0.01 then
+    FLiftProgress := FLiftProgress + (LTargetLift - FLiftProgress) * 0.25
+  else
+    FLiftProgress := LTargetLift;
+
+  // Shimmer completion
+  if FShimmerActive and (Single(LNow - FShimmerStartTick) >= SHIMMER_DURATION_MS) then
+    FShimmerActive := False;
+
+  // Ripple completion
+  if FRippleActive and (Single(LNow - FRippleStartTick) >= RIPPLE_DURATION_MS) then
+    FRippleActive := False;
+
+  // Pulse completion
+  if FPulseActive and (Single(LNow - FPulseStartTick) >= PULSE_DURATION_MS) then
+    FPulseActive := False;
+
+  // PressBounce completion
+  if FBounceActive and (Single(LNow - FBounceStartTick) >= BOUNCE_DURATION_MS) then
+    FBounceActive := False;
+
+  // Continuous / Hover BorderBeam phase advance
+  if IsBorderBeamActive then
+  begin
+    FBeamPhase := FBeamPhase + (LDeltaMs / Max(300, FMotion.BorderBeamDurationMs));
+    if FBeamPhase >= 1.0 then
+      FBeamPhase := FBeamPhase - Trunc(FBeamPhase);
+  end;
+
+  UpdateMotionTimer;
+  if Visible and HandleAllocated then
+    Invalidate;
+end;
+
+function TFluiButton.PointOnRoundedRect(const ARect: TGPRectF;
+  ARadius, AFraction: Single): TGPPointF;
+var
+  LR: Single;
+  LW, LH: Single;
+  LTop, LRight, LArc, LPerim: Single;
+  LD: Single;
+  LAngle: Single;
+  LFrac: Single;
+begin
+  LW := Max(1.0, ARect.Width);
+  LH := Max(1.0, ARect.Height);
+  LR := Max(0.0, Min(ARadius, Min(LW, LH) * 0.5));
+
+  LTop := Max(0.0, LW - 2.0 * LR);
+  LRight := Max(0.0, LH - 2.0 * LR);
+  LArc := (Pi * 0.5) * LR;
+  LPerim := Max(1.0, 2.0 * LTop + 2.0 * LRight + 4.0 * LArc);
+
+  LFrac := AFraction - Floor(AFraction);
+  LD := LFrac * LPerim;
+
+  if LD < LTop then
+    Result := MakePoint(ARect.X + LR + LD, ARect.Y)
+  else
+  begin
+    LD := LD - LTop;
+    if LD < LArc then
+    begin
+      LAngle := -Pi * 0.5 + (LD / Max(0.001, LArc)) * (Pi * 0.5);
+      Result := MakePoint(ARect.X + LW - LR + Cos(LAngle) * LR, ARect.Y + LR + Sin(LAngle) * LR);
+    end
+    else
+    begin
+      LD := LD - LArc;
+      if LD < LRight then
+        Result := MakePoint(ARect.X + LW, ARect.Y + LR + LD)
+      else
+      begin
+        LD := LD - LRight;
+        if LD < LArc then
+        begin
+          LAngle := (LD / Max(0.001, LArc)) * (Pi * 0.5);
+          Result := MakePoint(ARect.X + LW - LR + Cos(LAngle) * LR, ARect.Y + LH - LR + Sin(LAngle) * LR);
+        end
+        else
+        begin
+          LD := LD - LArc;
+          if LD < LTop then
+            Result := MakePoint(ARect.X + LW - LR - LD, ARect.Y + LH)
+          else
+          begin
+            LD := LD - LTop;
+            if LD < LArc then
+            begin
+              LAngle := Pi * 0.5 + (LD / Max(0.001, LArc)) * (Pi * 0.5);
+              Result := MakePoint(ARect.X + LR + Cos(LAngle) * LR, ARect.Y + LH - LR + Sin(LAngle) * LR);
+            end
+            else
+            begin
+              LD := LD - LArc;
+              if LD < LRight then
+                Result := MakePoint(ARect.X, ARect.Y + LH - LR - LD)
+              else
+              begin
+                LD := LD - LRight;
+                LAngle := Pi + (LD / Max(0.001, LArc)) * (Pi * 0.5);
+                Result := MakePoint(ARect.X + LR + Cos(LAngle) * LR, ARect.Y + LR + Sin(LAngle) * LR);
+              end;
+            end;
+          end;
+        end;
+      end;
+    end;
+  end;
+end;
+
+function TFluiButton.LerpGDIPColor(AColorA, AColorB: TColor; AT: Single;
+  AAlpha: Byte): TGPColor;
+var
+  LC1, LC2: COLORREF;
+  LT: Single;
+  R, G, B: Byte;
+begin
+  LT := Max(0.0, Min(1.0, AT));
+  LC1 := ColorToRGB(AColorA);
+  LC2 := ColorToRGB(AColorB);
+  R := ClampByte(Round(GetRValue(LC1) + (GetRValue(LC2) - GetRValue(LC1)) * LT));
+  G := ClampByte(Round(GetGValue(LC1) + (GetGValue(LC2) - GetGValue(LC1)) * LT));
+  B := ClampByte(Round(GetBValue(LC1) + (GetBValue(LC2) - GetBValue(LC1)) * LT));
+  Result := MakeColor(AAlpha, R, G, B);
+end;
+
+procedure TFluiButton.DrawMotionOverlay(AGraphics: TGPGraphics;
+  const ABodyRect: TGPRectF; ARadius, AOpacity: Single; AIsDarkFill: Boolean);
+const
+  SHIMMER_DURATION_MS = 520.0;
+  RIPPLE_DURATION_MS  = 440.0;
+var
+  LClipPath: TGPGraphicsPath;
+  LNow: Cardinal;
+  LProgress, LEased: Single;
+  LBandX, LBandW: Single;
+  LShimmerBrush: TGPLinearGradientBrush;
+  LShimmerColors: array[0..2] of TGPColor;
+  LShimmerPos: array[0..2] of Single;
+  LMaxR, LCurR: Single;
+  LRippleAlpha: Byte;
+  LRippleBrush: TGPSolidBrush;
+  LSpotR: Single;
+  LSpotPath: TGPGraphicsPath;
+  LSpotBrush: TGPPathGradientBrush;
+  LSpotSurround: array[0..0] of TGPColor;
+  LSpotCount: Integer;
+  LSpotCol: TColor;
+  LSpotAlpha: Byte;
+begin
+  if (not FMotion.Enabled) or (FVariant = bvLink) then
+    Exit;
+  if (not FShimmerActive) and (not FRippleActive) and
+     (not ((FMotion.HoverEffect = bheSpotlight) and FHovered and FHasMousePos and Enabled and (not FLoading))) then
+    Exit;
+
+  LNow := GetTickCount;
+  LClipPath := CreateRoundedRectPath(ABodyRect, ARadius);
+  try
+    AGraphics.SetClip(LClipPath);
+    try
+      // Hover Spotlight radial glow following mouse cursor
+      if (FMotion.HoverEffect = bheSpotlight) and FHovered and FHasMousePos and Enabled and (not FLoading) then
+      begin
+        LSpotR := Max(42.0, Max(ABodyRect.Width, ABodyRect.Height) * 0.65);
+        LSpotPath := TGPGraphicsPath.Create;
+        try
+          LSpotPath.AddEllipse(
+            FMousePos.X - LSpotR,
+            FMousePos.Y - LSpotR,
+            LSpotR * 2.0,
+            LSpotR * 2.0
+          );
+          LSpotBrush := TGPPathGradientBrush.Create(LSpotPath);
+          try
+            if AIsDarkFill then
+            begin
+              LSpotCol := clWhite;
+              LSpotAlpha := ClampByte(Round(58.0 * AOpacity));
+            end
+            else
+            begin
+              LSpotCol := FLUI_BLUE_600;
+              LSpotAlpha := ClampByte(Round(36.0 * AOpacity));
+            end;
+            LSpotBrush.SetCenterColor(ColorToGDIP(LSpotCol, LSpotAlpha));
+            LSpotSurround[0] := ColorToGDIP(LSpotCol, 0);
+            LSpotCount := 1;
+            LSpotBrush.SetSurroundColors(@LSpotSurround[0], LSpotCount);
+            AGraphics.FillPath(LSpotBrush, LSpotPath);
+          finally
+            LSpotBrush.Free;
+          end;
+        finally
+          LSpotPath.Free;
+        end;
+      end;
+
+      // Hover Shimmer sweeping diagonal sheen
+      if FShimmerActive then
+      begin
+        LProgress := Min(1.0, Single(LNow - FShimmerStartTick) / SHIMMER_DURATION_MS);
+        LEased := 1.0 - Power(1.0 - LProgress, 2.0);
+        LBandW := Max(36.0, ABodyRect.Width * 0.45);
+        LBandX := ABodyRect.X - LBandW + (ABodyRect.Width + LBandW * 2.0) * LEased;
+
+        LShimmerBrush := TGPLinearGradientBrush.Create(
+          MakePoint(LBandX, ABodyRect.Y),
+          MakePoint(LBandX + LBandW, ABodyRect.Y + ABodyRect.Height * 0.6),
+          MakeColor(0, 255, 255, 255),
+          MakeColor(0, 255, 255, 255)
+        );
+        try
+          LShimmerColors[0] := MakeColor(0, 255, 255, 255);
+          if AIsDarkFill then
+            LShimmerColors[1] := MakeColor(ClampByte(Round(72.0 * (1.0 - LProgress * 0.35) * AOpacity)), 255, 255, 255)
+          else
+            LShimmerColors[1] := MakeColor(ClampByte(Round(115.0 * (1.0 - LProgress * 0.35) * AOpacity)), 255, 255, 255);
+          LShimmerColors[2] := MakeColor(0, 255, 255, 255);
+          LShimmerPos[0] := 0.0;
+          LShimmerPos[1] := 0.5;
+          LShimmerPos[2] := 1.0;
+          LShimmerBrush.SetInterpolationColors(@LShimmerColors[0], @LShimmerPos[0], 3);
+          AGraphics.FillPath(LShimmerBrush, LClipPath);
+        finally
+          LShimmerBrush.Free;
+        end;
+      end;
+
+      // Click Ripple radiating from exact click coordinates
+      if FRippleActive then
+      begin
+        LProgress := Min(1.0, Single(LNow - FRippleStartTick) / RIPPLE_DURATION_MS);
+        LEased := 1.0 - Power(1.0 - LProgress, 3.0);
+        LMaxR := Sqrt(Sqr(ABodyRect.Width) + Sqr(ABodyRect.Height)) * 0.85;
+        LCurR := Max(2.0, LMaxR * LEased);
+        LRippleAlpha := ClampByte(Round(FMotion.RippleAlpha * (1.0 - LProgress) * AOpacity));
+
+        if LRippleAlpha > 1 then
+        begin
+          if (FMotion.RippleColor = clWhite) and (not AIsDarkFill) then
+            LRippleBrush := TGPSolidBrush.Create(ColorToGDIP(FLUI_ZINC_900, ClampByte(Round(LRippleAlpha * 0.55))))
+          else
+            LRippleBrush := TGPSolidBrush.Create(ColorToGDIP(FMotion.RippleColor, LRippleAlpha));
+          try
+            AGraphics.FillEllipse(
+              LRippleBrush,
+              FRippleOrigin.X - LCurR,
+              FRippleOrigin.Y - LCurR,
+              LCurR * 2.0,
+              LCurR * 2.0
+            );
+          finally
+            LRippleBrush.Free;
+          end;
+        end;
+      end;
+    finally
+      AGraphics.ResetClip;
+    end;
+  finally
+    LClipPath.Free;
+  end;
+end;
+
+procedure TFluiButton.DrawBorderBeam(AGraphics: TGPGraphics;
+  const ABodyRect: TGPRectF; ARadius, AOpacity: Single);
+const
+  BEAM_SEGMENTS = 26;
+  BEAM_LENGTH   = 0.28;
+var
+  I: Integer;
+  LU0, LU1, LUMid: Single;
+  LT0, LT1: Single;
+  LP0, LP1: TGPPointF;
+  LAlphaFrac: Single;
+  LCoreAlpha, LGlowAlpha: Byte;
+  LCorePen, LGlowPen: TGPPen;
+  LBeamRect: TGPRectF;
+  LBeamR: Single;
+  LInset: Single;
+begin
+  if not IsBorderBeamActive then
+    Exit;
+
+  LInset := Max(0.5, FMotion.BorderBeamWidth * 0.5);
+  LBeamRect := MakeRect(
+    ABodyRect.X + LInset,
+    ABodyRect.Y + LInset,
+    Max(2.0, ABodyRect.Width - LInset * 2.0),
+    Max(2.0, ABodyRect.Height - LInset * 2.0)
+  );
+  LBeamR := Max(0.0, ARadius - LInset);
+
+  for I := 0 to BEAM_SEGMENTS - 1 do
+  begin
+    LU0 := I / BEAM_SEGMENTS;
+    LU1 := (I + 1) / BEAM_SEGMENTS;
+    LUMid := (LU0 + LU1) * 0.5;
+
+    LT0 := FBeamPhase - BEAM_LENGTH * (1.0 - LU0);
+    LT1 := FBeamPhase - BEAM_LENGTH * (1.0 - LU1);
+
+    LP0 := PointOnRoundedRect(LBeamRect, LBeamR, LT0);
+    LP1 := PointOnRoundedRect(LBeamRect, LBeamR, LT1);
+
+    LAlphaFrac := Power(LUMid, 1.35) * Sin(Min(1.0, (1.0 - LUMid) * 6.0) * (Pi * 0.5));
+    LCoreAlpha := ClampByte(Round(255.0 * LAlphaFrac * AOpacity));
+    LGlowAlpha := ClampByte(Round(76.0 * LAlphaFrac * AOpacity));
+
+    if LGlowAlpha > 2 then
+    begin
+      LGlowPen := TGPPen.Create(
+        LerpGDIPColor(FMotion.BorderBeamColorStart, FMotion.BorderBeamColorEnd, LUMid, LGlowAlpha),
+        FMotion.BorderBeamWidth * 2.0
+      );
+      try
+        LGlowPen.SetStartCap(LineCapRound);
+        LGlowPen.SetEndCap(LineCapRound);
+        AGraphics.DrawLine(LGlowPen, LP0.X, LP0.Y, LP1.X, LP1.Y);
+      finally
+        LGlowPen.Free;
+      end;
+    end;
+
+    if LCoreAlpha > 2 then
+    begin
+      LCorePen := TGPPen.Create(
+        LerpGDIPColor(FMotion.BorderBeamColorStart, FMotion.BorderBeamColorEnd, LUMid, LCoreAlpha),
+        FMotion.BorderBeamWidth
+      );
+      try
+        LCorePen.SetStartCap(LineCapRound);
+        LCorePen.SetEndCap(LineCapRound);
+        AGraphics.DrawLine(LCorePen, LP0.X, LP0.Y, LP1.X, LP1.Y);
+      finally
+        LCorePen.Free;
+      end;
+    end;
+  end;
+end;
+
+procedure TFluiButton.DrawClickPulse(AGraphics: TGPGraphics;
+  const ABodyRect: TGPRectF; ARadius, AOpacity: Single);
+const
+  PULSE_DURATION_MS = 400.0;
+var
+  LProgress, LExpand: Single;
+  LPulseRect: TGPRectF;
+  LPulsePath: TGPGraphicsPath;
+  LPulsePen: TGPPen;
+  LAlpha: Byte;
+begin
+  if (not FMotion.Enabled) or (not FPulseActive) then
+    Exit;
+
+  LProgress := Min(1.0, Single(GetTickCount - FPulseStartTick) / PULSE_DURATION_MS);
+  LExpand := 1.0 + LProgress * 2.2;
+  LAlpha := ClampByte(Round(175.0 * (1.0 - LProgress) * AOpacity));
+  if LAlpha < 3 then
+    Exit;
+
+  LPulseRect := MakeRect(
+    ABodyRect.X - LExpand,
+    ABodyRect.Y - LExpand,
+    ABodyRect.Width + LExpand * 2.0,
+    ABodyRect.Height + LExpand * 2.0
+  );
+  LPulsePath := CreateRoundedRectPath(LPulseRect, ARadius + LExpand);
+  try
+    LPulsePen := TGPPen.Create(ColorToGDIP(FFocusRingColor, LAlpha), 1.8);
+    try
+      AGraphics.DrawPath(LPulsePen, LPulsePath);
+    finally
+      LPulsePen.Free;
+    end;
+  finally
+    LPulsePath.Free;
+  end;
+end;
+
 procedure TFluiButton.SetLoading(const Value: Boolean);
 begin
   if FLoading <> Value then
@@ -770,6 +1592,7 @@ begin
       FSpinnerAngle := 0.0;
     end;
     UpdateSpinnerTimer;
+    UpdateMotionTimer;
     Invalidate;
   end;
 end;
@@ -1852,8 +2675,24 @@ begin
 
   LPad := 3.0;
   LPressShiftY := 0.0;
-  if FPressed and Enabled and (not FLoading) and (FVariant <> bvLink) then
-    LPressShiftY := 0.5;
+  if FVariant <> bvLink then
+  begin
+    if FMotion.Enabled and (FMotion.HoverEffect = bheLift) and (FLiftProgress > 0.01) then
+      LPressShiftY := LPressShiftY - (1.5 * FLiftProgress);
+
+    if FPressed and Enabled and (not FLoading) then
+    begin
+      if FMotion.Enabled and (FMotion.ClickEffect = bcePressBounce) then
+        LPressShiftY := LPressShiftY + 1.5
+      else
+        LPressShiftY := LPressShiftY + 0.5;
+    end
+    else if FMotion.Enabled and FBounceActive then
+    begin
+      LPressShiftY := LPressShiftY -
+        Sin(Min(1.0, Single(GetTickCount - FBounceStartTick) / 260.0) * Pi) * 1.2;
+    end;
+  end;
 
   LBodyRect := MakeRect(
     LPad,
@@ -1872,8 +2711,9 @@ begin
     // 1. Subtle Drop Shadow
     DrawDropShadow(LGraphics, LBodyRect, LRadius, LOpacity);
 
-    // 2. Outer Focus Ring
+    // 2. Outer Focus Ring & Click Pulse
     DrawFocusRing(LGraphics, LBodyRect, LRadius, LOpacity);
+    DrawClickPulse(LGraphics, LBodyRect, LRadius, LOpacity);
 
     // 3. Button Body Fill
     if LHasFill then
@@ -1931,7 +2771,15 @@ begin
       end;
     end;
 
-    // 4. Button Border
+    // 4. Button Border & Motion Overlays (Spotlight, Shimmer, Ripple, BorderBeam)
+    DrawMotionOverlay(
+      LGraphics,
+      LBodyRect,
+      LRadius,
+      LOpacity,
+      LUseGradient or (LHasFill and IsDarkColor(LFillColor))
+    );
+
     if LHasBorder and (FBorderWidth > 0.05) then
     begin
       LBorderRect := MakeRect(
@@ -1952,6 +2800,8 @@ begin
         LBorderPath.Free;
       end;
     end;
+
+    DrawBorderBeam(LGraphics, LBodyRect, LRadius, LOpacity);
 
     // 5. Measure & Layout Content (Icon/Spinner + Text + Optional Badge)
     LIconOnly := (FSize = bsIcon) or (FIcon.Position = bipIconOnly);
@@ -2264,6 +3114,9 @@ begin
       SetFocus;
     FMouseDownCaptured := True;
     FPressed := True;
+    FMousePos := Point(X, Y);
+    FHasMousePos := True;
+    TriggerClickMotion(X, Y);
     Invalidate;
   end;
 end;
@@ -2273,6 +3126,12 @@ var
   LInside: Boolean;
 begin
   inherited MouseMove(Shift, X, Y);
+  FMousePos := Point(X, Y);
+  FHasMousePos := True;
+
+  if FMotion.Enabled and (FMotion.HoverEffect = bheSpotlight) and FHovered and Enabled and (not FLoading) then
+    Invalidate;
+
   if FMouseDownCaptured and Enabled and (not FLoading) then
   begin
     LInside := PtInRect(ClientRect, Point(X, Y));
@@ -2295,6 +3154,8 @@ begin
     FMouseDownCaptured := False;
     LShouldClick := PtInRect(ClientRect, Point(X, Y)) and Enabled and (not FLoading);
     FPressed := False;
+    if LShouldClick then
+      TriggerBounceMotion;
     Invalidate;
 
     if LShouldClick then
@@ -2315,12 +3176,15 @@ begin
     begin
       FSpacePressed := True;
       FPressed := True;
+      TriggerClickMotion(Width * 0.5, Height * 0.5);
       Invalidate;
     end;
   end
   else if Key = VK_RETURN then
   begin
     Key := 0;
+    TriggerClickMotion(Width * 0.5, Height * 0.5);
+    TriggerBounceMotion;
     Click;
   end;
 end;
@@ -2335,6 +3199,8 @@ begin
     begin
       FSpacePressed := False;
       FPressed := False;
+      if Enabled and (not FLoading) then
+        TriggerBounceMotion;
       Invalidate;
       if Enabled and (not FLoading) then
         Click;
@@ -2363,6 +3229,8 @@ procedure TFluiButton.CMMouseEnter(var Message: TMessage);
 begin
   inherited;
   FHovered := True;
+  TriggerShimmerMotion;
+  UpdateMotionTimer;
   Invalidate;
 end;
 
@@ -2370,6 +3238,8 @@ procedure TFluiButton.CMMouseLeave(var Message: TMessage);
 begin
   inherited;
   FHovered := False;
+  FHasMousePos := False;
+  UpdateMotionTimer;
   Invalidate;
 end;
 
@@ -2382,7 +3252,13 @@ begin
     FPressed := False;
     FMouseDownCaptured := False;
     FSpacePressed := False;
+    FLiftProgress := 0.0;
+    FShimmerActive := False;
+    FRippleActive := False;
+    FPulseActive := False;
+    FBounceActive := False;
   end;
+  UpdateMotionTimer;
   Invalidate;
 end;
 
@@ -2443,6 +3319,15 @@ end;
 
 procedure TFluiButton.WMEraseBkgnd(var Message: TWMEraseBkgnd);
 begin
+  Message.Result := 1;
+end;
+
+procedure TFluiButton.WMFluiMotionConfig(var Message: TMessage);
+begin
+  FMotion.Enabled := Message.WParam <> 0;
+  FMotion.BorderBeamEnabled := Message.LParam <> 0;
+  UpdateMotionTimer;
+  Invalidate;
   Message.Result := 1;
 end;
 

@@ -481,13 +481,95 @@ object FormDemo: TFormDemo
         OnClick = btnClearPictureClick
       end
     end
-    object gbStates: TGroupBox
+    object gbMotion: TGroupBox
       Left = 14
       Top = 478
       Width = 398
+      Height = 142
+      Caption = ' Motion, Micro-Intera'#231#245'es e BorderBeam '
+      TabOrder = 2
+      object lbHoverEffect: TLabel
+        Left = 14
+        Top = 76
+        Width = 110
+        Height = 15
+        Caption = 'Efeito Hover:'
+      end
+      object lbClickEffect: TLabel
+        Left = 208
+        Top = 76
+        Width = 110
+        Height = 15
+        Caption = 'Efeito Clique:'
+      end
+      object chkMotionEnabled: TCheckBox
+        Left = 14
+        Top = 24
+        Width = 176
+        Height = 17
+        Caption = 'Motion Ativo (Enabled)'
+        Checked = True
+        State = cbChecked
+        TabOrder = 0
+        OnClick = LiveConfigChange
+      end
+      object chkBorderBeam: TCheckBox
+        Left = 208
+        Top = 24
+        Width = 174
+        Height = 17
+        Caption = 'BorderBeam Ativo'
+        Checked = True
+        State = cbChecked
+        TabOrder = 1
+        OnClick = LiveConfigChange
+      end
+      object chkBeamOnHover: TCheckBox
+        Left = 14
+        Top = 48
+        Width = 240
+        Height = 17
+        Caption = 'BorderBeam somente no Hover'
+        TabOrder = 2
+        OnClick = LiveConfigChange
+      end
+      object cbbHoverEffect: TComboBox
+        Left = 14
+        Top = 94
+        Width = 178
+        Height = 23
+        Style = csDropDownList
+        TabOrder = 3
+        OnChange = LiveConfigChange
+        Items.Strings = (
+          'bheNone'
+          'bheLift (Elevar)'
+          'bheShimmer (Brilho)'
+          'bheSpotlight (Foco Luz)'
+          'bheBorderBeam (Feixe)')
+      end
+      object cbbClickEffect: TComboBox
+        Left = 208
+        Top = 94
+        Width = 174
+        Height = 23
+        Style = csDropDownList
+        TabOrder = 4
+        OnChange = LiveConfigChange
+        Items.Strings = (
+          'bceNone'
+          'bceRipple (Onda)'
+          'bcePressBounce (Mola)'
+          'bcePulse (Pulso)')
+      end
+    end
+    object gbStates: TGroupBox
+      Left = 14
+      Top = 628
+      Width = 398
       Height = 166
       Caption = ' Estados, Sombra e Foco '
-      TabOrder = 2
+      TabOrder = 3
       object lbShadowAlpha: TLabel
         Left = 14
         Top = 74
@@ -570,11 +652,11 @@ object FormDemo: TFormDemo
     end
     object gbColors: TGroupBox
       Left = 14
-      Top = 652
+      Top = 802
       Width = 398
       Height = 360
       Caption = ' Cores Personalizadas e Gradiente '
-      TabOrder = 3
+      TabOrder = 4
       object lbButtonColor: TLabel
         Left = 14
         Top = 24
