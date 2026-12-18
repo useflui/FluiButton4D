@@ -560,7 +560,8 @@ object FormDemo: TFormDemo
           'bceNone'
           'bceRipple (Onda)'
           'bcePressBounce (Mola)'
-          'bcePulse (Pulso)')
+          'bcePulse (Pulso)'
+          'bceBorderBeamBurst (Feixe Clique)')
       end
     end
     object gbStates: TGroupBox
