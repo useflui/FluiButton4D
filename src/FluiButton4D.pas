@@ -1223,10 +1223,10 @@ end;
 
 procedure TFluiButton.MotionTimerTick(Sender: TObject);
 const
-  SHIMMER_DURATION_MS = 520.0;
-  RIPPLE_DURATION_MS  = 440.0;
-  PULSE_DURATION_MS   = 400.0;
-  BOUNCE_DURATION_MS  = 260.0;
+  SHIMMER_DURATION_MS = 760.0;
+  RIPPLE_DURATION_MS  = 650.0;
+  PULSE_DURATION_MS   = 580.0;
+  BOUNCE_DURATION_MS  = 360.0;
 var
   LNow: Cardinal;
   LDeltaMs: Single;
@@ -1263,15 +1263,15 @@ begin
   if FBounceActive and (Single(LNow - FBounceStartTick) >= BOUNCE_DURATION_MS) then
     FBounceActive := False;
 
-  // BorderBeam Burst completion
-  if FBeamBurstActive and (Single(LNow - FBeamBurstStartTick) >= Max(650.0, FMotion.BorderBeamDurationMs * 0.65)) then
+  // BorderBeam Burst completion (1 single smooth revolution)
+  if FBeamBurstActive and (Single(LNow - FBeamBurstStartTick) >= Max(900.0, FMotion.BorderBeamDurationMs * 0.85)) then
     FBeamBurstActive := False;
 
   // Continuous / Hover / Burst BorderBeam phase advance
   if IsBorderBeamActive then
   begin
     if FBeamBurstActive then
-      FBeamPhase := FBeamPhase + (LDeltaMs / Max(450.0, FMotion.BorderBeamDurationMs * 0.65))
+      FBeamPhase := FBeamPhase + (LDeltaMs / Max(900.0, FMotion.BorderBeamDurationMs * 0.85))
     else
       FBeamPhase := FBeamPhase + (LDeltaMs / Max(300, FMotion.BorderBeamDurationMs));
     if FBeamPhase >= 1.0 then
@@ -1379,16 +1379,16 @@ end;
 procedure TFluiButton.DrawMotionOverlay(AGraphics: TGPGraphics;
   const ABodyRect: TGPRectF; ARadius, AOpacity: Single; AIsDarkFill: Boolean);
 const
-  SHIMMER_DURATION_MS = 520.0;
-  RIPPLE_DURATION_MS  = 440.0;
+  SHIMMER_DURATION_MS = 760.0;
+  RIPPLE_DURATION_MS  = 650.0;
 var
   LClipPath: TGPGraphicsPath;
   LNow: Cardinal;
   LProgress, LEased: Single;
   LBandX, LBandW: Single;
+  LBandRect: TGPRectF;
+  LShimmerAlpha: Byte;
   LShimmerBrush: TGPLinearGradientBrush;
-  LShimmerColors: array[0..2] of TGPColor;
-  LShimmerPos: array[0..2] of Single;
   LMaxR, LCurR: Single;
   LRippleAlpha: Byte;
   LRippleBrush: TGPSolidBrush;
@@ -1449,32 +1449,30 @@ begin
         end;
       end;
 
-      // Hover / Click Shimmer sweeping diagonal sheen
+      // Hover / Click Shimmer: single smooth diagonal band (FillRectangle avoids GDI+ WrapModeTile repetition)
       if FShimmerActive then
       begin
         LProgress := Min(1.0, Single(LNow - FShimmerStartTick) / SHIMMER_DURATION_MS);
         LEased := 1.0 - Power(1.0 - LProgress, 2.0);
-        LBandW := Max(52.0, ABodyRect.Width * 0.45);
+        LBandW := Max(56.0, ABodyRect.Width * 0.42);
         LBandX := ABodyRect.X - LBandW + (ABodyRect.Width + LBandW * 2.0) * LEased;
+        LBandRect := MakeRect(LBandX, ABodyRect.Y - 4.0, LBandW, ABodyRect.Height + 8.0);
+
+        if AIsDarkFill then
+          LShimmerAlpha := ClampByte(Round(128.0 * (1.0 - LProgress * 0.25) * AOpacity))
+        else
+          LShimmerAlpha := ClampByte(Round(145.0 * (1.0 - LProgress * 0.25) * AOpacity));
 
         LShimmerBrush := TGPLinearGradientBrush.Create(
-          MakePoint(LBandX, ABodyRect.Y),
-          MakePoint(LBandX + LBandW, ABodyRect.Y + ABodyRect.Height * 0.55),
+          LBandRect,
           MakeColor(0, 255, 255, 255),
-          MakeColor(0, 255, 255, 255)
+          MakeColor(LShimmerAlpha, 255, 255, 255),
+          20.0,
+          False
         );
         try
-          LShimmerColors[0] := MakeColor(0, 255, 255, 255);
-          if AIsDarkFill then
-            LShimmerColors[1] := MakeColor(ClampByte(Round(132.0 * (1.0 - LProgress * 0.25) * AOpacity)), 255, 255, 255)
-          else
-            LShimmerColors[1] := MakeColor(ClampByte(Round(150.0 * (1.0 - LProgress * 0.25) * AOpacity)), 255, 255, 255);
-          LShimmerColors[2] := MakeColor(0, 255, 255, 255);
-          LShimmerPos[0] := 0.0;
-          LShimmerPos[1] := 0.5;
-          LShimmerPos[2] := 1.0;
-          LShimmerBrush.SetInterpolationColors(@LShimmerColors[0], @LShimmerPos[0], 3);
-          AGraphics.FillPath(LShimmerBrush, LClipPath);
+          LShimmerBrush.SetBlendTriangularShape(0.5, 1.0);
+          AGraphics.FillRectangle(LShimmerBrush, LBandRect);
         finally
           LShimmerBrush.Free;
         end;
@@ -1637,7 +1635,7 @@ end;
 procedure TFluiButton.DrawClickPulse(AGraphics: TGPGraphics;
   const ABodyRect: TGPRectF; ARadius, AOpacity: Single);
 const
-  PULSE_DURATION_MS = 400.0;
+  PULSE_DURATION_MS = 580.0;
 var
   LProgress, LExpand: Single;
   LPulseRect: TGPRectF;
@@ -2784,7 +2782,7 @@ begin
     else if FMotion.Enabled and FBounceActive then
     begin
       LPressShiftY := LPressShiftY -
-        Sin(Min(1.0, Single(GetTickCount - FBounceStartTick) / 260.0) * Pi) * 1.2;
+        Sin(Min(1.0, Single(GetTickCount - FBounceStartTick) / 360.0) * Pi) * 1.2;
     end;
   end;
 
